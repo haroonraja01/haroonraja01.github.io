@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Post-Training for Large Language Models: Theory and Practice</title>
+
+    <!-- KaTeX for math rendering -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+        onload="renderMathInElement(document.body, {
+            delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]
+        });"></script>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --text-primary: #1a1a2e;
+            --text-secondary: #4a4a6a;
+            --text-muted: #7a7a9a;
+            --bg-page: #faf9f7;
+            --bg-card: #ffffff;
+            --bg-code: #f4f2ef;
+            --bg-highlight: #fffbeb;
+            --border-light: #e8e6e1;
+            --border-medium: #d4d1ca;
+            --accent: #2d5f8a;
+            --accent-light: #e8f0f7;
+            --accent-dark: #1e4060;
+            --green: #3a7d5c;
+            --green-light: #eaf5f0;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Source Serif 4', Georgia, serif;
+            font-size: 17px;
+            line-height: 1.75;
+            color: var(--text-primary);
+            background: var(--bg-page);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ── Navigation placeholder ── */
+        .site-nav {
+            background: var(--text-primary);
+            padding: 14px 0;
+            text-align: center;
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            letter-spacing: 0.04em;
+        }
+        .site-nav a {
+            color: rgba(255,255,255,0.7);
+            text-decoration: none;
+            margin: 0 18px;
+            transition: color 0.2s;
+        }
+        .site-nav a:hover,
+        .site-nav a.active {
+            color: #fff;
+        }
+
+        /* ── Article container ── */
+        .article-container {
+            max-width: 740px;
+            margin: 0 auto;
+            padding: 60px 24px 100px;
+        }
+
+        /* ── Header ── */
+        .article-header {
+            margin-bottom: 48px;
+            padding-bottom: 32px;
+            border-bottom: 1px solid var(--border-light);
+        }
+        .article-header .label {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--accent);
+            margin-bottom: 12px;
+        }
+        .article-header h1 {
+            font-size: 2.2rem;
+            font-weight: 700;
+            line-height: 1.25;
+            color: var(--text-primary);
+            margin-bottom: 16px;
+        }
+        .article-header .subtitle {
+            font-size: 1.1rem;
+            color: var(--text-secondary);
+            font-style: italic;
+            line-height: 1.6;
+            margin-bottom: 20px;
+        }
+        .article-meta {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+        .article-meta a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+        .article-meta a:hover {
+            text-decoration: underline;
+        }
+
+        /* ── Table of contents ── */
+        .toc {
+            background: var(--bg-card);
+            border: 1px solid var(--border-light);
+            border-radius: 6px;
+            padding: 24px 28px;
+            margin-bottom: 48px;
+        }
+        .toc h2 {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
+        .toc ol {
+            list-style: none;
+            counter-reset: toc-counter;
+            padding: 0;
+        }
+        .toc ol li {
+            counter-increment: toc-counter;
+            margin-bottom: 6px;
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 15px;
+            line-height: 1.5;
+        }
+        .toc ol li::before {
+            content: counter(toc-counter) ".";
+            color: var(--text-muted);
+            margin-right: 8px;
+            font-weight: 600;
+            font-size: 13px;
+        }
+        .toc ol li a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+        .toc ol li a:hover {
+            color: var(--accent);
+        }
+        .toc ol ol {
+            margin-left: 24px;
+            margin-top: 4px;
+        }
+
+        /* ── Typography ── */
+        h2 {
+            font-size: 1.55rem;
+            font-weight: 700;
+            margin-top: 56px;
+            margin-bottom: 20px;
+            color: var(--text-primary);
+            padding-bottom: 8px;
+            border-bottom: 2px solid var(--border-light);
+        }
+        h3 {
+            font-size: 1.2rem;
+            font-weight: 600;
+            margin-top: 40px;
+            margin-bottom: 14px;
+            color: var(--text-primary);
+        }
+        h4 {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 1rem;
+            font-weight: 700;
+            margin-top: 28px;
+            margin-bottom: 10px;
+            color: var(--text-secondary);
+            letter-spacing: 0.02em;
+        }
+        p {
+            margin-bottom: 18px;
+        }
+        a {
+            color: var(--accent);
+            text-decoration: underline;
+            text-decoration-color: rgba(45,95,138,0.3);
+            text-underline-offset: 2px;
+            transition: text-decoration-color 0.2s;
+        }
+        a:hover {
+            text-decoration-color: var(--accent);
+        }
+
+        /* ── Lists ── */
+        ul, ol {
+            margin-bottom: 18px;
+            padding-left: 24px;
+        }
+        li {
+            margin-bottom: 6px;
+        }
+        li::marker {
+            color: var(--text-muted);
+        }
+
+        /* ── Code ── */
+        code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85em;
+            background: var(--bg-code);
+            padding: 2px 6px;
+            border-radius: 3px;
+            color: var(--accent-dark);
+        }
+        pre {
+            background: var(--text-primary);
+            color: #e0ddd5;
+            padding: 20px 24px;
+            border-radius: 6px;
+            overflow-x: auto;
+            margin-bottom: 24px;
+            line-height: 1.55;
+        }
+        pre code {
+            background: none;
+            padding: 0;
+            color: inherit;
+            font-size: 0.82em;
+        }
+        /* Syntax highlighting */
+        .kw { color: #c792ea; }
+        .fn { color: #82aaff; }
+        .str { color: #c3e88d; }
+        .cm { color: #676e95; font-style: italic; }
+        .num { color: #f78c6c; }
+
+        /* ── Math blocks ── */
+        .katex-display {
+            margin: 24px 0;
+            overflow-x: auto;
+            padding: 4px 0;
+        }
+
+        /* ── Callout boxes ── */
+        .callout {
+            border-left: 3px solid var(--accent);
+            background: var(--accent-light);
+            padding: 16px 20px;
+            margin: 24px 0;
+            border-radius: 0 6px 6px 0;
+        }
+        .callout.green {
+            border-left-color: var(--green);
+            background: var(--green-light);
+        }
+        .callout.warm {
+            border-left-color: #c4883a;
+            background: var(--bg-highlight);
+        }
+        .callout strong {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 0.9em;
+            letter-spacing: 0.02em;
+        }
+
+        /* ── Figure / images ── */
+        .figure {
+            margin: 32px 0;
+            text-align: center;
+        }
+        .figure img {
+            max-width: 100%;
+            border-radius: 6px;
+            border: 1px solid var(--border-light);
+        }
+        .figure figcaption {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            color: var(--text-muted);
+            margin-top: 10px;
+            font-style: italic;
+        }
+
+        /* ── Tables ── */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 24px 0;
+            font-size: 0.92em;
+        }
+        thead {
+            background: var(--bg-code);
+        }
+        th {
+            font-family: 'Source Sans 3', sans-serif;
+            font-weight: 700;
+            font-size: 0.85em;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+            padding: 10px 14px;
+            text-align: left;
+            border-bottom: 2px solid var(--border-medium);
+        }
+        td {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border-light);
+            vertical-align: top;
+        }
+
+        /* ── References ── */
+        .references {
+            margin-top: 56px;
+            padding-top: 32px;
+            border-top: 2px solid var(--border-light);
+        }
+        .references h2 {
+            border-bottom: none;
+            margin-top: 0;
+        }
+        .references ol {
+            font-size: 0.88em;
+            color: var(--text-secondary);
+            line-height: 1.65;
+        }
+        .references li {
+            margin-bottom: 10px;
+        }
+
+        /* ── Footer ── */
+        .article-footer {
+            margin-top: 64px;
+            padding-top: 24px;
+            border-top: 1px solid var(--border-light);
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            color: var(--text-muted);
+            text-align: center;
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 640px) {
+            .article-container { padding: 36px 18px 60px; }
+            .article-header h1 { font-size: 1.7rem; }
+            h2 { font-size: 1.3rem; }
+            pre { padding: 14px 16px; font-size: 0.78em; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!-- Replace this nav with your site's actual navigation        -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+<nav class="site-nav">
+    <a href="../index.html">Home</a>
+    <a href="../Publications.html">Publications</a>
+    <a href="../Projects.html">Projects</a>
+    <a href="#" class="active">Blog</a>
+</nav>
+
+<article class="article-container">
+
+    <!-- Header -->
+    <header class="article-header">
+        <div class="label">Blog &mdash; Technical Write-up</div>
+        <h1>Post-Training for Large Language Models: Theory and Practice</h1>
+        <p class="subtitle">
+            Theoretical foundations and practical insights for reinforcement learning approaches to LLM post-training &mdash; from REINFORCE to PPO to DPO.
+        </p>
+        <div class="article-meta">
+            Haroon Raja &nbsp;&middot;&nbsp; 2026 &nbsp;&middot;&nbsp;
+            <a href="https://github.com/haroonraja01/Learning-RLHF" target="_blank">GitHub Repository</a>
+        </div>
+    </header>
+
+    <!-- Table of Contents -->
+    <div class="toc">
+        <h2>Contents</h2>
+        <ol>
+            <li><a href="#overview">Overview</a></li>
+            <li><a href="#rl-fundamentals">Reinforcement Learning Fundamentals</a>
+                <ol>
+                    <li><a href="#setup">RL Setup and Notation</a></li>
+                    <li><a href="#on-off-policy">On-Policy vs Off-Policy Methods</a></li>
+                    <li><a href="#reinforce">REINFORCE</a></li>
+                    <li><a href="#baseline">REINFORCE with Baseline</a></li>
+                    <li><a href="#actor-critic">Actor-Critic Methods</a></li>
+                    <li><a href="#trpo">Trust Region Policy Optimization</a></li>
+                    <li><a href="#ppo">Proximal Policy Optimization</a></li>
+                    <li><a href="#experiments">Experimental Results</a></li>
+                </ol>
+            </li>
+            <li><a href="#preference-learning">Preference Learning for LLMs</a></li>
+            <li><a href="#reward-modeling">Reward Modeling with PPO</a></li>
+            <li><a href="#dpo">Direct Preference Optimization</a></li>
+            <li><a href="#roadmap">Learning Roadmap</a></li>
+            <li><a href="#references">References</a></li>
+        </ol>
+    </div>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SECTION 1: Overview                         -->
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="overview">1. Overview</h2>
+
+    <p>
+        Post-training is the stage that follows large-scale pretraining of language models. While pretraining teaches a model to predict the next token from massive text corpora, post-training adapts it to <strong>follow instructions, align with human intent, and behave safely</strong>. Key methods include <strong>Supervised Fine-Tuning (SFT)</strong>, <strong>Reinforcement Learning from Human Feedback (RLHF)</strong>, and newer <strong>Direct Preference Optimization (DPO)</strong> techniques. The goal is no longer to mimic raw text but to <strong>optimize for human-defined qualities</strong> such as helpfulness, harmlessness, and honesty.
+    </p>
+    <p>
+        Modern systems like OpenAI's InstructGPT [1], Anthropic's Claude [2], and Meta's Llama-3-Chat [3] all rely on these post-training steps.
+    </p>
+    <p>
+        This document explores the reinforcement learning techniques underlying modern LLM post-training, integrating theoretical foundations with practical implementation experience. We begin with classical RL fundamentals and policy gradient methods, then examine how preference learning adapts these techniques for language models, and finally explore modern approaches like reward modeling with PPO and Direct Preference Optimization (DPO).
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SECTION 2: RL Fundamentals                  -->
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="rl-fundamentals">2. Reinforcement Learning Fundamentals</h2>
+
+    <p>
+        Reinforcement learning (RL) is a framework where an agent learns to make decisions by interacting with an environment, receiving rewards or penalties based on its actions, and optimizing its policy to maximize cumulative rewards.
+    </p>
+
+    <h3 id="setup">2.1 RL Setup and Notation</h3>
+
+    <p>
+        The standard RL problem is formalized as a Markov Decision Process (MDP) defined by the tuple $(\mathcal{S}, \mathcal{A}, \mathcal{P}, \mathcal{R}, \gamma)$:
+    </p>
+    <ul>
+        <li><strong>States</strong> $s \in \mathcal{S}$: Observations of the environment</li>
+        <li><strong>Actions</strong> $a \in \mathcal{A}$: Choices the agent can make</li>
+        <li><strong>Transition dynamics</strong> $\mathcal{P}(s'|s, a)$: Probability of transitioning to state $s'$ given state $s$ and action $a$</li>
+        <li><strong>Reward function</strong> $\mathcal{R}(s, a)$: Scalar feedback signal</li>
+        <li><strong>Discount factor</strong> $\gamma \in [0, 1]$: Trade-off between immediate and future rewards</li>
+        <li><strong>Policy</strong> $\pi_\theta(a|s)$: The agent's strategy, parameterized by $\theta$</li>
+        <li><strong>Trajectory</strong> $\tau = (s_0, a_0, s_1, a_1, \ldots, s_T, a_T)$: A sequence of states and actions</li>
+        <li><strong>Return</strong> $R(\tau) = \sum_{t=0}^{T} \gamma^t r_t$: Cumulative discounted reward</li>
+    </ul>
+    <p>
+        The goal of RL is to find the optimal policy $\pi^*$ that maximizes the expected return:
+    </p>
+
+    $$\pi^* = \arg\max_\pi \mathbb{E}_{\tau \sim \pi}[R(\tau)]$$
+
+    <p>
+        Two popular classes of algorithms for solving this optimization problem are on-policy and off-policy methods.
+    </p>
+
+    <div class="callout warm">
+        <strong>Remark:</strong> Invest time understanding how the policy gradient theorem derives the REINFORCE algorithm. The log-derivative trick is a powerful concept that appears broadly&mdash;in diffusion models, VAEs, and other settings where probability distributions are learned.
+    </div>
+
+    <h3 id="on-off-policy">2.2 On-Policy vs Off-Policy Methods</h3>
+
+    <p>
+        <strong>On-policy methods</strong> learn from data generated by the current policy being optimized. The agent collects experience by following its current policy $\pi_\theta$, uses that data to update the policy, and then discards it. This ensures the training data distribution always matches the policy's behavior, but requires fresh data collection after each update. Examples include REINFORCE, A2C, and PPO.
+    </p>
+    <p>
+        <strong>Off-policy methods</strong> can learn from data generated by different policies (including older versions or human demonstrations). The agent maintains a replay buffer and can reuse data multiple times. This improves sample efficiency but introduces distribution mismatch challenges. Examples include Q-learning, DQN, and SAC.
+    </p>
+
+    <h4>Why On-Policy for RLHF?</h4>
+
+    <p>
+        For LLM fine-tuning, on-policy methods (like PPO) are strongly preferred for several reasons:
+    </p>
+
+    <p>
+        <strong>1. Distribution Shift Problem.</strong> Language models operate in an enormous state-action space (vocabulary size of 50k+, sequence lengths of 1000+). As the policy improves, the distribution of generated text changes dramatically. Off-policy methods struggle when this mismatch compounds in high-dimensional spaces.
+    </p>
+    <p>
+        <strong>2. Importance Sampling Challenges.</strong> Off-policy methods rely on importance weights $\frac{\pi_\theta(a|s)}{\pi_\text{old}(a|s)}$, which become extremely large or small in language generation, making learning unstable.
+    </p>
+    <p>
+        <strong>3. Reward Model Generalization.</strong> The reward model is trained on a fixed distribution. On-policy methods with KL penalties keep the policy closer to the reference distribution where the reward model is trustworthy.
+    </p>
+    <p>
+        <strong>4. Sample Efficiency Trade-off.</strong> Generating text is relatively cheap compared to training the model. The stability of on-policy methods outweighs any sample efficiency gains from reusing old trajectories.
+    </p>
+
+    <h3>2.3 Evolution of Policy Gradient Methods</h3>
+
+    <p>
+        Having established why on-policy methods are preferred for RLHF, we now trace the evolution of policy gradient algorithms. Each builds on its predecessors' insights while introducing innovations that make training more practical and reliable.
+    </p>
+
+    <h3 id="reinforce">2.4 REINFORCE</h3>
+
+    <p>
+        REINFORCE is a foundational policy gradient algorithm that directly optimizes the policy by following the gradient of expected rewards. The policy gradient theorem gives us:
+    </p>
+
+    $$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta} \left[ \sum_{t=0}^{T} \nabla_\theta \log \pi_\theta(a_t | s_t) R(\tau) \right]$$
+
+    <p>
+        where $\theta$ are the policy parameters, $\tau$ is a trajectory, $R(\tau)$ is the return, and $\pi_\theta(a_t | s_t)$ is the probability of taking action $a_t$ in state $s_t$.
+    </p>
+    <p>
+        While conceptually simple and unbiased, REINFORCE suffers from high variance in gradient estimates, which makes training unstable and sample-inefficient.
+    </p>
+
+    <div class="callout green">
+        <strong>Implementation Note:</strong> In my CartPole experiments, vanilla REINFORCE showed significant variance&mdash;some runs converged quickly while others struggled. This motivated the improvements below. <a href="https://github.com/haroonraja01/Learning-RLHF" target="_blank">See implementation</a>.
+    </div>
+
+    <h3 id="baseline">2.5 REINFORCE with Baseline</h3>
+
+    <p>
+        A simple but powerful improvement is subtracting a baseline from the returns, which doesn't introduce bias but dramatically reduces variance. The most common baseline is the value function $V(s_t)$:
+    </p>
+
+    $$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta} \left[ \sum_{t=0}^{T} \nabla_\theta \log \pi_\theta(a_t | s_t) \left(R(\tau) - V(s_t)\right) \right]$$
+
+    <div class="callout green">
+        <strong>Implementation Insight:</strong> Adding a learned baseline significantly stabilized training. Where vanilla REINFORCE had high episode-to-episode variance, the baseline version showed smoother learning curves and more consistent convergence.
+    </div>
+
+    <h3 id="actor-critic">2.6 Actor-Critic Methods</h3>
+
+    <p>
+        Actor-critic methods combine policy optimization with value function learning. The "actor" is the policy network; the "critic" is a value function that estimates expected future rewards. The gradient update uses the advantage function:
+    </p>
+
+    $$\nabla_\theta J(\theta) = \mathbb{E}_{\tau \sim \pi_\theta} \left[ \sum_{t=0}^{T} \nabla_\theta \log \pi_\theta(a_t | s_t) A(s_t, a_t) \right]$$
+
+    <p>
+        where $A(s_t, a_t) = Q(s_t, a_t) - V(s_t)$ represents how much better an action is compared to the average. The critic provides immediate feedback without waiting for trajectory completion, enabling more frequent updates and faster convergence.
+    </p>
+
+    <h3 id="trpo">2.7 Trust Region Policy Optimization (TRPO)</h3>
+
+    <p>
+        TRPO constrains optimization steps to lie within a "trust region" by limiting the KL divergence between old and new policies:
+    </p>
+
+    $$\max_\theta \mathbb{E}_{s,a \sim \pi_{\theta_\text{old}}} \left[ \frac{\pi_\theta(a|s)}{\pi_{\theta_\text{old}}(a|s)} A^{\pi_{\theta_\text{old}}}(s,a) \right]$$
+
+    <p>subject to: $\mathbb{E}_{s \sim \pi_{\theta_\text{old}}} [D_\text{KL}(\pi_{\theta_\text{old}}(\cdot|s) \| \pi_\theta(\cdot|s))] \leq \delta$</p>
+
+    <p>
+        While TRPO provides strong theoretical guarantees and stable training, its second-order optimization procedure is computationally expensive and difficult to scale to large models.
+    </p>
+
+    <h3 id="ppo">2.8 Proximal Policy Optimization (PPO)</h3>
+
+    <p>
+        PPO simplifies TRPO while retaining most of its benefits. Instead of explicitly constraining KL divergence, PPO uses a clipped surrogate objective:
+    </p>
+
+    $$L^\text{CLIP}(\theta) = \mathbb{E}_t \left[ \min \left( r_t(\theta) A_t,\; \text{clip}(r_t(\theta),\, 1-\epsilon,\, 1+\epsilon) \, A_t \right) \right]$$
+
+    <p>
+        where $r_t(\theta) = \frac{\pi_\theta(a_t|s_t)}{\pi_{\theta_\text{old}}(a_t|s_t)}$ is the probability ratio and $\epsilon$ (typically 0.2) controls the clipping range. This requires only first-order gradients yet provides stable training with monotonic improvement.
+    </p>
+
+    <div class="callout green">
+        <strong>Implementation Note:</strong> PPO showed the most consistent performance across different random seeds. The clipping mechanism prevented the catastrophic policy collapses occasionally observed with vanilla policy gradients. <a href="https://github.com/haroonraja01/Learning-RLHF" target="_blank">See implementation</a>.
+    </div>
+
+    <h3 id="experiments">2.9 Experimental Results: On-Policy Methods on CartPole</h3>
+
+    <p>
+        The figure below compares the four on-policy algorithms, each evaluated over 1,000 episodes and averaged across 20 independent simulation runs on CartPole-v1.
+    </p>
+
+    <div class="figure">
+        <img src="images/on_policy_results.png" alt="Average reward comparison of on-policy RL methods on CartPole-v1">
+        <figcaption>Figure 1. Average reward for on-policy methods on CartPole-v1, averaged over 20 runs.</figcaption>
+    </div>
+
+    <p>
+        The results highlight the progression in algorithmic maturity. Vanilla REINFORCE converges slowest with the highest variance&mdash;a direct consequence of full Monte Carlo returns without variance reduction. Adding a learned baseline substantially stabilizes learning and accelerates convergence. Actor-Critic pushes further by bootstrapping value estimates at every timestep. PPO achieves the best final performance and most consistent convergence; the clipped surrogate objective prevents destructive large updates, which is why it has become the default on-policy algorithm for RLHF.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SECTION 3: Preference Learning              -->
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="preference-learning">3. Preference Learning for LLMs</h2>
+
+    <p>
+        Preference learning differs fundamentally from classical RL by learning from comparative judgments rather than absolute reward signals. Instead of providing scalar rewards, humans compare two or more model outputs and indicate which is preferred. This approach is particularly suitable for LLM fine-tuning because defining an explicit reward function for open-ended text generation is extremely difficult&mdash;concepts like "helpfulness" and "honesty" are complex and context-dependent.
+    </p>
+    <p>
+        Preference learning aligns naturally with how humans evaluate language: we can more reliably say "response A is better than response B" than assign absolute numerical scores. This comparative approach reduces labeling inconsistencies and captures subtle trade-offs between quality dimensions.
+    </p>
+
+    <div class="callout">
+        <strong>Key Insight:</strong> Christiano et al.'s work [4] demonstrates why this paradigm shift is necessary. In classical RL tasks like CartPole, rewards are well-defined. For language tasks, there's no clear reward function&mdash;preference comparisons are far more natural and reliable than absolute quality scores.
+    </div>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SECTION 4: Reward Modeling + PPO             -->
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="reward-modeling">4. Reward Modeling with PPO</h2>
+
+    <p>
+        The reward modeling + PPO approach, popularized by InstructGPT [1], decomposes RLHF into two phases. First, a reward model is trained on human preference data using a ranking loss:
+    </p>
+
+    $$\mathcal{L}_\text{RM} = -\mathbb{E}_{(x, y_w, y_l)} \left[\log \sigma\left(r_\phi(x, y_w) - r_\phi(x, y_l)\right)\right]$$
+
+    <p>
+        where $x$ is the prompt, $y_w$ is the preferred response, $y_l$ is the rejected response, and $r_\phi$ is the reward model. Once trained, PPO fine-tunes the language model using this reward signal:
+    </p>
+
+    $$\max_\theta \mathbb{E}_{x \sim \mathcal{D},\, y \sim \pi_\theta} \left[r_\phi(x, y)\right] - \beta \, D_\text{KL}\left[\pi_\theta(y|x) \,\|\, \pi_\text{ref}(y|x)\right]$$
+
+    <p>
+        The KL penalty prevents the model from drifting too far from the reference policy $\pi_\text{ref}$&mdash;without it, the model might exploit weaknesses in the reward model or generate nonsensical text that happens to score well.
+    </p>
+    <p>
+        This two-stage approach is powerful but has notable challenges. The reward model can be a bottleneck, as prediction errors compound during RL training. The optimization is computationally expensive, requiring multiple rollouts, reward evaluations, and value function updates. Additionally, the reward model may not generalize to the distribution produced by the increasingly optimized policy, leading to reward hacking.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SECTION 5: DPO                              -->
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="dpo">5. Direct Preference Optimization (DPO)</h2>
+
+    <p>
+        DPO [6] eliminates the need for a separate reward model by deriving a closed-form mapping between the optimal RL policy and the reward function. The DPO loss is:
+    </p>
+
+    $$\mathcal{L}_\text{DPO}(\theta) = -\mathbb{E}_{(x, y_w, y_l)} \left[ \log \sigma \left( \beta \log \frac{\pi_\theta(y_w|x)}{\pi_\text{ref}(y_w|x)} - \beta \log \frac{\pi_\theta(y_l|x)}{\pi_\text{ref}(y_l|x)} \right) \right]$$
+
+    <p>
+        Given a preference pair, DPO increases the likelihood of the preferred response while decreasing the likelihood of the rejected one, all while maintaining a KL penalty to the reference policy. This is mathematically equivalent to reward modeling + PPO under certain assumptions, but far simpler.
+    </p>
+
+    <p>
+        DPO is often preferred over PPO for several reasons: it requires only supervised learning infrastructure (no value networks, advantage estimation, or sampling passes); the supervised objective is more stable and less prone to reward hacking; it eliminates error compounding from a separate reward model; and it has fewer hyperparameters to tune.
+    </p>
+
+    <div class="callout green">
+        <strong>Implementation Experience:</strong> Fine-tuning GPT-2 using DPO on the HH-RLHF dataset with HuggingFace's TRL library demonstrated the practical advantages. The implementation was straightforward compared to RLHF with PPO, with stable training and observable improvements in response quality. <a href="https://github.com/haroonraja01/Learning-RLHF" target="_blank">See implementation</a>.
+    </div>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- SECTION 6: Learning Roadmap                 -->
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="roadmap">6. Learning Roadmap</h2>
+
+    <p>If you're following a similar path, here is the progression I recommend:</p>
+
+    <p>
+        <strong>Start with Classical RL</strong> (CartPole). Implement vanilla REINFORCE to understand policy gradients. Add a baseline to see variance reduction in action. Progress to actor-critic for value function estimation. Implement PPO to understand trust regions and stable optimization.
+    </p>
+    <p>
+        <strong>Understand the Transition to Preferences.</strong> Read Christiano et al. [4] on learning from human preferences. Understand why preferences work better than absolute rewards for language tasks. Study the reward modeling + PPO pipeline.
+    </p>
+    <p>
+        <strong>Hands-on with LLM Fine-tuning.</strong> Start with DPO (simpler than reward modeling + PPO). Use HuggingFace's TRL library for infrastructure. Fine-tune a small model (GPT-2) before scaling up.
+    </p>
+    <p>
+        <strong>Dive Deeper.</strong> Experiment with different $\beta$ values. Try different datasets (HH-RLHF, summarization). Compare reference model vs.&nbsp;fine-tuned outputs. Read recent papers on improvements (IPO, KTO, etc.).
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <!-- References                                  -->
+    <!-- ═══════════════════════════════════════════ -->
+    <div class="references">
+        <h2 id="references">References</h2>
+        <ol>
+            <li>Ouyang, L., Wu, J., Jiang, X., et al. (2022). Training language models to follow instructions with human feedback. <em>NeurIPS 35</em>, 27730–27744.</li>
+            <li>Bai, Y., Kadavath, S., Kundu, S., et al. (2022). Constitutional AI: Harmlessness from AI feedback. <em>arXiv:2212.08073</em>.</li>
+            <li>Meta AI. (2024). Llama 3 Model Card.</li>
+            <li>Christiano, P. F., Leike, J., Brown, T., et al. (2017). Deep reinforcement learning from human preferences. <em>NeurIPS 30</em>.</li>
+            <li>Schulman, J., Wolski, F., Dhariwal, P., et al. (2017). Proximal policy optimization algorithms. <em>arXiv:1707.06347</em>.</li>
+            <li>Rafailov, R., Sharma, A., Mitchell, E., et al. (2023). Direct preference optimization: Your language model is secretly a reward model. <em>NeurIPS 36</em>.</li>
+            <li>Schulman, J., Levine, S., Abbeel, P., et al. (2015). Trust region policy optimization. <em>ICML</em>, 1889–1897.</li>
+            <li>Williams, R. J. (1992). Simple statistical gradient-following algorithms for connectionist reinforcement learning. <em>Machine Learning</em>, 8(3), 229–256.</li>
+            <li>Sutton, R. S. &amp; Barto, A. G. (2018). <em>Reinforcement Learning: An Introduction</em> (2nd ed.). MIT Press.</li>
+        </ol>
+    </div>
+
+    <!-- Footer -->
+    <footer class="article-footer">
+        &copy; 2026 Haroon Raja &nbsp;&middot;&nbsp;
+        <a href="https://github.com/haroonraja01/Learning-RLHF" target="_blank">GitHub</a>
+    </footer>
+
+</article>
+
+</body>
+</html>
