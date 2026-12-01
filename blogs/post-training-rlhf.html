@@ -519,6 +519,9 @@
         where $\theta$ are the policy parameters, $\tau$ is a trajectory, $R(\tau)$ is the return, and $\pi_\theta(a_t | s_t)$ is the probability of taking action $a_t$ in state $s_t$.
     </p>
     <p>
+        This result follows from the log-derivative trick and is an instance of the score-function estimator, which applies well beyond reinforcement learning; see Jones [11] for a concise derivation and Mohamed et al. [10] for a survey of Monte Carlo gradient estimators.
+    </p>
+    <p>
         While conceptually simple and unbiased, REINFORCE suffers from high variance in gradient estimates, which makes training unstable and sample-inefficient.
     </p>
 
@@ -693,6 +696,8 @@
             <li>Schulman, J., Levine, S., Abbeel, P., et al. (2015). Trust region policy optimization. <em>ICML</em>, 1889–1897.</li>
             <li>Williams, R. J. (1992). Simple statistical gradient-following algorithms for connectionist reinforcement learning. <em>Machine Learning</em>, 8(3), 229–256.</li>
             <li>Sutton, R. S. &amp; Barto, A. G. (2018). <em>Reinforcement Learning: An Introduction</em> (2nd ed.). MIT Press.</li>
+            <li>Mohamed, S., Rosca, M., Figurnov, M., &amp; Mnih, A. (2020). Monte Carlo gradient estimation in machine learning. <em>Journal of Machine Learning Research, 21</em>(132), 1–62.</li>
+            <li>Jones, A. Log-derivative trick. Archived at <a href="https://web.archive.org/web/20260517095140/https://andrewcharlesjones.github.io/journal/log-derivative.html" target="_blank">https://web.archive.org/web/20260517095140/https://andrewcharlesjones.github.io/journal/log-derivative.html</a></li>
         </ol>
     </div>
 
