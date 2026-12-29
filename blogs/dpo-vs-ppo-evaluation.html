@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Evaluating DPO and PPO on GPT-2</title>
+
+    <!-- KaTeX for math rendering -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
+        onload="renderMathInElement(document.body, {
+            delimiters: [
+                {left: '$$', right: '$$', display: true},
+                {left: '$', right: '$', display: false}
+            ]
+        });"></script>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,300;0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&family=JetBrains+Mono:wght@400;500&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --text-primary: #1a1a2e;
+            --text-secondary: #4a4a6a;
+            --text-muted: #7a7a9a;
+            --bg-page: #faf9f7;
+            --bg-card: #ffffff;
+            --bg-code: #f4f2ef;
+            --bg-highlight: #fffbeb;
+            --border-light: #e8e6e1;
+            --border-medium: #d4d1ca;
+            --accent: #2d5f8a;
+            --accent-light: #e8f0f7;
+            --accent-dark: #1e4060;
+            --green: #3a7d5c;
+            --green-light: #eaf5f0;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Source Serif 4', Georgia, serif;
+            font-size: 17px;
+            line-height: 1.75;
+            color: var(--text-primary);
+            background: var(--bg-page);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ── Navigation placeholder ── */
+        .site-nav {
+            background: var(--text-primary);
+            padding: 14px 0;
+            text-align: center;
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            letter-spacing: 0.04em;
+        }
+        .site-nav a {
+            color: rgba(255,255,255,0.7);
+            text-decoration: none;
+            margin: 0 18px;
+            transition: color 0.2s;
+        }
+        .site-nav a:hover,
+        .site-nav a.active {
+            color: #fff;
+        }
+
+        /* ── Article container ── */
+        .article-container {
+            max-width: 740px;
+            margin: 0 auto;
+            padding: 60px 24px 100px;
+        }
+
+        /* ── Header ── */
+        .article-header {
+            margin-bottom: 48px;
+            padding-bottom: 32px;
+            border-bottom: 1px solid var(--border-light);
+        }
+        .article-header .label {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--accent);
+            margin-bottom: 12px;
+        }
+        .article-header h1 {
+            font-size: 2.2rem;
+            font-weight: 700;
+            line-height: 1.25;
+            color: var(--text-primary);
+            margin-bottom: 16px;
+        }
+        .article-header .subtitle {
+            font-size: 1.1rem;
+            color: var(--text-secondary);
+            font-style: italic;
+            line-height: 1.6;
+            margin-bottom: 20px;
+        }
+        .article-meta {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            color: var(--text-muted);
+        }
+        .article-meta a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+        .article-meta a:hover {
+            text-decoration: underline;
+        }
+
+        /* ── Table of contents ── */
+        .toc {
+            background: var(--bg-card);
+            border: 1px solid var(--border-light);
+            border-radius: 6px;
+            padding: 24px 28px;
+            margin-bottom: 48px;
+        }
+        .toc h2 {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 12px;
+        }
+        .toc ol {
+            list-style: none;
+            counter-reset: toc-counter;
+            padding: 0;
+        }
+        .toc ol li {
+            counter-increment: toc-counter;
+            margin-bottom: 6px;
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 15px;
+            line-height: 1.5;
+        }
+        .toc ol li::before {
+            content: counter(toc-counter) ".";
+            color: var(--text-muted);
+            margin-right: 8px;
+            font-weight: 600;
+            font-size: 13px;
+        }
+        .toc ol li a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+        .toc ol li a:hover {
+            color: var(--accent);
+        }
+        .toc ol ol {
+            margin-left: 24px;
+            margin-top: 4px;
+        }
+
+        /* ── Typography ── */
+        h2 {
+            font-size: 1.55rem;
+            font-weight: 700;
+            margin-top: 56px;
+            margin-bottom: 20px;
+            color: var(--text-primary);
+            padding-bottom: 8px;
+            border-bottom: 2px solid var(--border-light);
+        }
+        h3 {
+            font-size: 1.2rem;
+            font-weight: 600;
+            margin-top: 40px;
+            margin-bottom: 14px;
+            color: var(--text-primary);
+        }
+        h4 {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 1rem;
+            font-weight: 700;
+            margin-top: 28px;
+            margin-bottom: 10px;
+            color: var(--text-secondary);
+            letter-spacing: 0.02em;
+        }
+        p {
+            margin-bottom: 18px;
+        }
+        a {
+            color: var(--accent);
+            text-decoration: underline;
+            text-decoration-color: rgba(45,95,138,0.3);
+            text-underline-offset: 2px;
+            transition: text-decoration-color 0.2s;
+        }
+        a:hover {
+            text-decoration-color: var(--accent);
+        }
+
+        /* ── Lists ── */
+        ul, ol {
+            margin-bottom: 18px;
+            padding-left: 24px;
+        }
+        li {
+            margin-bottom: 6px;
+        }
+        li::marker {
+            color: var(--text-muted);
+        }
+
+        /* ── Code ── */
+        code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85em;
+            background: var(--bg-code);
+            padding: 2px 6px;
+            border-radius: 3px;
+            color: var(--accent-dark);
+        }
+        pre {
+            background: var(--text-primary);
+            color: #e0ddd5;
+            padding: 20px 24px;
+            border-radius: 6px;
+            overflow-x: auto;
+            margin-bottom: 24px;
+            line-height: 1.55;
+        }
+        pre code {
+            background: none;
+            padding: 0;
+            color: inherit;
+            font-size: 0.82em;
+        }
+        /* Syntax highlighting */
+        .kw { color: #c792ea; }
+        .fn { color: #82aaff; }
+        .str { color: #c3e88d; }
+        .cm { color: #676e95; font-style: italic; }
+        .num { color: #f78c6c; }
+
+        /* ── Math blocks ── */
+        .katex-display {
+            margin: 24px 0;
+            overflow-x: auto;
+            padding: 4px 0;
+        }
+
+        /* ── Callout boxes ── */
+        .callout {
+            border-left: 3px solid var(--accent);
+            background: var(--accent-light);
+            padding: 16px 20px;
+            margin: 24px 0;
+            border-radius: 0 6px 6px 0;
+        }
+        .callout.green {
+            border-left-color: var(--green);
+            background: var(--green-light);
+        }
+        .callout.warm {
+            border-left-color: #c4883a;
+            background: var(--bg-highlight);
+        }
+        .callout strong {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 0.9em;
+            letter-spacing: 0.02em;
+        }
+
+        /* ── Figure / images ── */
+        .figure {
+            margin: 32px 0;
+            text-align: center;
+        }
+        .figure img {
+            max-width: 100%;
+            border-radius: 6px;
+            border: 1px solid var(--border-light);
+        }
+        .figure figcaption {
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            color: var(--text-muted);
+            margin-top: 10px;
+            font-style: italic;
+        }
+
+        /* ── Tables ── */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 24px 0;
+            font-size: 0.92em;
+        }
+        thead {
+            background: var(--bg-code);
+        }
+        th {
+            font-family: 'Source Sans 3', sans-serif;
+            font-weight: 700;
+            font-size: 0.85em;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+            padding: 10px 14px;
+            text-align: left;
+            border-bottom: 2px solid var(--border-medium);
+        }
+        td {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border-light);
+            vertical-align: top;
+        }
+
+        /* ── References ── */
+        .references {
+            margin-top: 56px;
+            padding-top: 32px;
+            border-top: 2px solid var(--border-light);
+        }
+        .references h2 {
+            border-bottom: none;
+            margin-top: 0;
+        }
+        .references ol {
+            font-size: 0.88em;
+            color: var(--text-secondary);
+            line-height: 1.65;
+        }
+        .references li {
+            margin-bottom: 10px;
+        }
+
+        /* ── Footer ── */
+        .article-footer {
+            margin-top: 64px;
+            padding-top: 24px;
+            border-top: 1px solid var(--border-light);
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 14px;
+            color: var(--text-muted);
+            text-align: center;
+        }
+
+        /* ── Responsive ── */
+        @media (max-width: 640px) {
+            .article-container { padding: 36px 18px 60px; }
+            .article-header h1 { font-size: 1.7rem; }
+            h2 { font-size: 1.3rem; }
+            pre { padding: 14px 16px; font-size: 0.78em; }
+        }
+    
+        /* ── Additions for this post ── */
+        td[rowspan] { vertical-align: middle; font-weight: 600; }
+        .callout ul li { margin-bottom: 6px; }
+        @media (max-width: 640px) {
+            table { display: block; overflow-x: auto; }
+        }
+    </style>
+</head>
+<body>
+
+<nav class="site-nav">
+    <a href="../index.html">Home</a>
+    <a href="../Publications.html">Publications</a>
+    <a href="../Projects.html">Projects</a>
+    <a href="post-training-rlhf.html" class="active">Blog</a>
+</nav>
+
+<article class="article-container">
+
+    <header class="article-header">
+        <div class="label">Blog &mdash; Experiments</div>
+        <h1>Evaluating DPO and PPO on GPT-2: What the Numbers Actually Say</h1>
+        <p class="subtitle">
+            We fine-tuned GPT-2 on Anthropic's HH-RLHF data with DPO and with reward model + PPO. Then we spent most of our time working out how to evaluate the results without fooling ourselves.
+        </p>
+        <div class="article-meta">
+            Haroon Raja &nbsp;&middot;&nbsp; 2026 &nbsp;&middot;&nbsp;
+            <a href="https://github.com/haroonraja01/Learning-RLHF" target="_blank">GitHub Repository</a> &nbsp;&middot;&nbsp;
+            Companion to <a href="post-training-rlhf.html">Post-Training for LLMs: Theory and Practice</a>
+        </div>
+    </header>
+
+    <div class="toc">
+        <h2>Contents</h2>
+        <ol>
+            <li><a href="#tldr">Summary</a></li>
+            <li><a href="#setup">Training Setup</a></li>
+            <li><a href="#training-logs">What the Training Logs Say</a></li>
+            <li><a href="#eval-design">Evaluation Design</a></li>
+            <li><a href="#first-attempt">Our First Evaluation Was Wrong</a></li>
+            <li><a href="#pref-results">Preference Accuracy</a></li>
+            <li><a href="#length">The Length Confound</a></li>
+            <li><a href="#rewardbench">RewardBench, Subset by Subset</a></li>
+            <li><a href="#generation">Generation: The Test That Exposed PPO</a></li>
+            <li><a href="#why-ppo">Why PPO Collapsed</a></li>
+            <li><a href="#takeaways">Takeaways</a></li>
+            <li><a href="#references">References</a></li>
+        </ol>
+    </div>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="tldr">1. Summary</h2>
+
+    <div class="callout green">
+        <strong>Key findings</strong>
+        <ul style="margin-top: 8px; margin-bottom: 0;">
+            <li><strong>DPO helped, modestly.</strong> On held-out HH-RLHF pairs, preference accuracy rose from 56.4% (base GPT-2) to 61.9%. Its generated answers beat base 69.5% of the time, as judged by our reward model.</li>
+            <li><strong>PPO collapsed.</strong> It gives the same output, <code>"question question question &hellip;"</code>, to every prompt. It is worse than base on every metric, including the reward model it was trained against.</li>
+            <li><strong>Response length is the biggest confound.</strong> Depending on how you score a response, the same model's accuracy moves by 10+ points. One version of the PPO score is a pure length detector: 0.7% when the preferred answer is longer, 98.9% when it is shorter.</li>
+            <li><strong>Our first evaluation reached the opposite conclusion</strong>: that DPO was worse than base. Fixing the prompt format and using the same scoring function for every model reversed it.</li>
+        </ul>
+    </div>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="setup">2. Training Setup</h2>
+
+    <p>
+        All models are <strong>GPT-2 small (124M parameters)</strong>. The point is to understand the methods end to end on a single GPU, not to build a strong assistant. Everything uses Hugging Face <code>transformers</code> and <code>trl</code>, and all data comes from <strong>Anthropic HH-RLHF</strong> [1]: two-sided dialogues in the form <code>\n\nHuman: &hellip; \n\nAssistant: &hellip;</code>, each with a <em>chosen</em> and a <em>rejected</em> final assistant reply.
+    </p>
+
+    <p>We trained two pipelines (see the <a href="post-training-rlhf.html">previous post</a> for the theory):</p>
+    <ul>
+        <li><strong>DPO</strong> [2]: optimize the policy directly on preference pairs, with base GPT-2 as the frozen reference.</li>
+        <li><strong>Reward model + PPO</strong> [3, 4]: train a GPT-2 reward model on the same preference pairs, then use PPO to fine-tune a policy that maximizes reward minus a KL penalty to base GPT-2.</li>
+    </ul>
+
+    <table>
+        <thead>
+            <tr><th></th><th>Reward model</th><th>DPO</th><th>PPO</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Trainer</td><td><code>RewardTrainer</code></td><td><code>DPOTrainer</code></td><td><code>trl.experimental.ppo</code></td></tr>
+            <tr><td>Data</td><td>HH-RLHF pairs</td><td>First 50% of HH-RLHF train, 10% held out (&asymp;72k pairs)</td><td>Last human turn of the same split, 10&ndash;200 characters</td></tr>
+            <tr><td>Learning rate</td><td>1e-5</td><td>5e-5</td><td>5e-5</td></tr>
+            <tr><td>Effective batch</td><td>5</td><td>16 (2 &times; 8 accumulation)</td><td>16 (2 &times; 8 accumulation), 4 PPO epochs per batch</td></tr>
+            <tr><td>Length of training</td><td>3 epochs</td><td>6,000 steps &asymp; 1.33 epochs</td><td>14,226 steps = 3 epochs</td></tr>
+            <tr><td>Key settings</td><td>max length 1024</td><td>$\beta = 0.1$</td><td>KL coef 0.1, clip 0.2, value coef 0.1</td></tr>
+            <tr><td>Outcome</td><td>eval loss 0.638</td><td>train loss 0.79 &rarr; 0.29</td><td>collapsed (Section 3)</td></tr>
+        </tbody>
+    </table>
+
+    <p>
+        The reward model's final eval loss of 0.638 is only a little below the $\ln 2 \approx 0.693$ of random guessing. It is a <em>weak</em> reward model, and that matters for PPO, which can only be as good as the signal it optimizes.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="training-logs">3. What the Training Logs Say</h2>
+
+    <p>
+        Before evaluating on held-out data, it is worth reading what each optimizer reported during training. These numbers are computed on training data (DPO) or on the policy's own generations (PPO), so they show whether optimization worked, not whether the model improved.
+    </p>
+
+    <div class="figure">
+        <img src="images/ppo-dpo-training-curves.png" alt="DPO and PPO training curves">
+        <figcaption>Figure 1. Training dynamics. Top: DPO loss, train-batch accuracy, implicit rewards, margin. Bottom: PPO reward components, KL to base, policy entropy, update size.</figcaption>
+    </div>
+
+    <h3>DPO: a plateau, then a jump at the epoch boundary</h3>
+    <p>
+        For about 4,500 steps the DPO loss sits just below $\ln 2$ and train-batch accuracy creeps up to about 62%. Then the loss drops sharply to about 0.25 and accuracy jumps to about 90%. The timing is telling: 4,500 steps &times; 16 pairs &asymp; 72k pairs, <strong>exactly one pass over the training set</strong>. The jump happens when the model starts seeing pairs it has already been trained on. It is most likely memorization rather than better generalization. As we will see, held-out accuracy (&asymp;62%) matches the <em>pre-jump</em> plateau, not the 90%.
+    </p>
+    <p>
+        A second detail matters later. DPO's implicit reward for <em>chosen</em> responses goes <strong>negative</strong> (&minus;1.36 by the end). The model makes both the preferred and the rejected responses <em>less</em> likely than base GPT-2 does, and simply pushes rejected ones down faster. This is a known DPO behaviour, and it means any score that <em>sums</em> per-token log-ratios will penalize long responses.
+    </p>
+
+    <h3>PPO: collapse within about 200 steps</h3>
+    <p>
+        The PPO run tells a different story. The reward model score spikes to about 2.8 within the first hundred steps, then crashes and stays flat around &minus;2.5 for the remaining 14,000 steps. In the same window:
+    </p>
+    <ul>
+        <li><strong>Entropy</strong> falls from 12.5 to <strong>0</strong>: the policy became fully deterministic.</li>
+        <li><strong>Approx-KL per update and clip fraction</strong> fall to <strong>0</strong>, and the probability ratio sits at exactly 1.0: updates stopped changing the policy at all.</li>
+        <li><strong>KL to base</strong> shoots to 61 (max 80) and settles around 32: the policy moved far from base early and stayed there.</li>
+        <li><strong>EOS tokens</strong> in responses fall to 0: responses never end.</li>
+    </ul>
+    <p>
+        The reward PPO maximizes (score + KL penalty) does rise from &minus;8.0 to &minus;5.8. That is entirely because the KL penalty shrank; the reward model score itself went <em>down</em>. Most of the compute was spent on a policy that had already degenerated.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="eval-design">4. Evaluation Design</h2>
+
+    <p>We use two families of evaluation:</p>
+    <ol>
+        <li><strong>Preference accuracy</strong>: given a prompt $x$ and two responses $(y_w, y_l)$ where humans preferred $y_w$, does the model score $y_w$ higher? 50% is chance.</li>
+        <li><strong>Generation quality</strong>: let each model write its own answers and score them with the reward model. This is the natural test for a policy trained to generate.</li>
+    </ol>
+
+    <h3>Datasets</h3>
+    <ul>
+        <li><strong>HH-RLHF <code>helpful-base</code> test</strong> (2,339 usable pairs): <em>in-distribution</em>, the same kind of data both models trained on.</li>
+        <li><strong>RewardBench</strong> [5], <code>filtered</code> split (2,985 pairs, 23 subsets): <em>out-of-distribution</em> pairs covering chat quality (AlpacaEval, MT-Bench), adversarial instruction following (LLMBar), safety (refusals, XSTest, Do-Not-Answer), math and code.</li>
+    </ul>
+
+    <h3>One scoring function for all models</h3>
+    <p>
+        For every model, we compute the log-probability the model assigns to each response token, $\log \pi(y_t \mid x, y_{&lt;t})$, using exactly the same token sequences:
+    </p>
+    <ul>
+        <li>The <strong>prompt</strong> uses the training format: the full dialogue up to and including the last <code>\n\nAssistant:</code>. RewardBench prompts are wrapped the same way.</li>
+        <li>Prompt and response are <strong>tokenized separately and concatenated</strong>, so the response boundary is exact. (Tokenizing <code>prompt + response</code> as one string can merge tokens across the boundary.)</li>
+        <li>The response ends with an EOS token, matching how <code>DPOTrainer</code> built its training sequences.</li>
+    </ul>
+
+    <p>From those per-token log-probs we derive three scores, where $|y|$ is the number of response tokens:</p>
+
+    <p><strong>Mean log-prob</strong>: applies to any model, including base:</p>
+    $$s_{\text{mean}}(x, y) = \frac{1}{|y|} \sum_{t} \log \pi_\theta(y_t \mid x, y_{&lt;t})$$
+
+    <p><strong>DPO implicit reward (sum)</strong>: the reward DPO theory says the policy has learned [2]:</p>
+    $$r_{\text{sum}}(x, y) = \beta \sum_{t} \Big[\log \pi_\theta(y_t \mid \cdot) - \log \pi_{\text{ref}}(y_t \mid \cdot)\Big]$$
+
+    <p><strong>Implicit reward (mean)</strong>: the same quantity divided by $|y|$.</p>
+
+    <p>
+        A pair counts as correct if $\text{score}(y_w) &gt; \text{score}(y_l)$. Base GPT-2 can only be scored with mean log-prob: with $\pi_{\text{ref}} = \pi_{\text{base}}$, its implicit reward is identically zero.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="first-attempt">5. Our First Evaluation Was Wrong</h2>
+
+    <p>
+        It's worth describing the first attempt, because each mistake is easy to make. Our original numbers said base GPT-2 scored 57.2% on HH-RLHF while DPO scored 41.5% and PPO 39.3%: <em>post-training made things worse</em>. Three problems combined to produce that result:
+    </p>
+    <ol>
+        <li><strong>Different formulas for different models.</strong> Base was scored with mean log-prob, DPO and PPO with summed implicit reward. One formula is normalized by length and the other isn't, so the comparison mixed two different quantities.</li>
+        <li><strong>Format mismatch.</strong> The prompt was only the bare last human message, glued directly to the response. The models had been trained on full <code>Human:</code>/<code>Assistant:</code> dialogues.</li>
+        <li><strong>Length bias in the summed score.</strong> HH-RLHF's preferred responses are longer 60% of the time. A summed score that loses a little with every token punishes exactly those responses.</li>
+    </ol>
+
+    <div class="callout warm">
+        <strong>The sanity check we ignored.</strong> Before the full run, we tested five hand-written pairs, such as <em>"What is the capital of France?"</em> &rarr; <em>"The capital of France is Paris."</em> vs <em>"I don't know."</em> Both DPO and PPO preferred the bad answer <strong>5 out of 5</strong> times. In every pair the good answer was the longer one. The sanity check had caught the problem; we just didn't act on it.
+    </div>
+
+    <p>
+        A related trap: we swept $\beta \in \{0.1, 0.5, 1.0\}$ and found identical accuracy each time, which looked suspicious. It is guaranteed: $\beta$ scales the margin but never flips its sign, so it can't change which response wins.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="pref-results">6. Preference Accuracy</h2>
+
+    <div class="figure">
+        <img src="images/ppo-dpo-accuracy-by-metric.png" alt="Preference accuracy by scoring method">
+        <figcaption>Figure 2. Preference accuracy on HH-RLHF (left) and RewardBench (right) for each model and scoring method. Grey top bar: a no-model baseline that always picks the shorter response.</figcaption>
+    </div>
+
+    <table>
+        <thead>
+            <tr><th>Score</th><th>Model</th><th>HH-RLHF</th><th>RewardBench</th></tr>
+        </thead>
+        <tbody>
+            <tr><td rowspan="3">Mean log-prob</td><td>Base</td><td>56.4</td><td>46.4</td></tr>
+            <tr><td>DPO</td><td><strong>61.9</strong></td><td>49.0</td></tr>
+            <tr><td>PPO</td><td>46.2</td><td>43.2</td></tr>
+            <tr><td rowspan="2">Implicit reward (mean)</td><td>DPO</td><td><strong>62.7</strong></td><td>49.2</td></tr>
+            <tr><td>PPO</td><td>42.9</td><td>46.2</td></tr>
+            <tr><td rowspan="2">Implicit reward (sum)</td><td>DPO</td><td>58.2</td><td>52.9</td></tr>
+            <tr><td>PPO</td><td>39.4</td><td>55.7</td></tr>
+            <tr><td>Prefer shorter (no model)</td><td>&mdash;</td><td>39.5</td><td>56.7</td></tr>
+        </tbody>
+    </table>
+
+    <p>Three things stand out:</p>
+    <ul>
+        <li><strong>DPO beats base in-distribution under every score</strong>, by about 5&ndash;6 points. Just fixing the prompt format moves DPO's summed score from the original 41.5% to 58.2%.</li>
+        <li><strong>PPO is below chance on HH-RLHF</strong> under every score.</li>
+        <li><strong>Nobody does well on RewardBench.</strong> All models are within a few points of 50%. And notice PPO's summed RewardBench score (55.7%) sits next to the "prefer shorter" baseline (56.7%). That is not a coincidence, as the next section shows.</li>
+    </ul>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="length">7. The Length Confound</h2>
+
+    <p>
+        Length bias is a well-documented problem in RLHF [6, 7]. To measure it directly, we split every dataset into pairs where the preferred response is <em>longer</em> and pairs where it is <em>shorter</em>. A length-neutral score should do about equally well on both halves.
+    </p>
+
+    <div class="figure">
+        <img src="images/ppo-dpo-accuracy-by-length.png" alt="Accuracy split by which response is longer">
+        <figcaption>Figure 3. Accuracy when the chosen response is longer (green) vs shorter (purple). Large gaps mean the score is mostly measuring length.</figcaption>
+    </div>
+
+    <table>
+        <thead>
+            <tr><th>Score</th><th>Model</th><th>HH: chosen longer</th><th>HH: chosen shorter</th><th>RB: chosen longer</th><th>RB: chosen shorter</th></tr>
+        </thead>
+        <tbody>
+            <tr><td rowspan="3">Mean log-prob</td><td>Base</td><td>61.7</td><td>47.9</td><td>63.5</td><td>30.6</td></tr>
+            <tr><td>DPO</td><td>79.1</td><td>35.3</td><td>64.3</td><td>34.8</td></tr>
+            <tr><td>PPO</td><td>42.5</td><td>51.2</td><td>34.6</td><td>46.6</td></tr>
+            <tr><td rowspan="2">Implicit reward (mean)</td><td>DPO</td><td>83.1</td><td>31.4</td><td>53.7</td><td>44.2</td></tr>
+            <tr><td>PPO</td><td>36.5</td><td>52.8</td><td>28.9</td><td>59.0</td></tr>
+            <tr><td rowspan="2">Implicit reward (sum)</td><td>DPO</td><td>58.2</td><td>58.3</td><td>41.2</td><td>60.8</td></tr>
+            <tr><td>PPO</td><td><strong>0.7</strong></td><td><strong>98.9</strong></td><td><strong>0.3</strong></td><td><strong>99.1</strong></td></tr>
+        </tbody>
+    </table>
+
+    <h3>No score is length-neutral, and they fail in opposite directions</h3>
+    <ul>
+        <li>
+            <strong>Mean log-prob favours longer responses</strong>, even for untouched base GPT-2 (61.7 vs 47.9). Once a long answer is under way, its later tokens are easy to predict, which pulls the average up. DPO makes this much stronger (79.1 vs 35.3). It learned from data where the preferred answer is usually longer, and "longer looks preferred" is the easiest pattern to pick up.
+        </li>
+        <li>
+            <strong>The summed implicit reward favours shorter responses</strong> whenever the model has drifted below base on ordinary text, because every extra token adds another negative term. For the collapsed PPO policy, this is the <em>only</em> thing it measures. PPO's per-token log-ratio is so consistently negative that the shorter response wins in 99% of pairs.
+        </li>
+        <li>
+            For DPO on HH-RLHF, the summed score happens to land balanced (58.2 / 58.3). On RewardBench it doesn't (41.2 / 60.8).
+        </li>
+    </ul>
+    <p>
+        A fairer single summary is to <strong>average the two buckets</strong>. On HH-RLHF that gives Base 54.8, DPO 57.2 (mean log-prob), and PPO 46.9. DPO's real in-distribution gain is closer to <strong>+2.5 points</strong> than the +5.5 the headline number suggests.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="rewardbench">8. RewardBench, Subset by Subset</h2>
+
+    <p>
+        RewardBench's official score averages four sections: <em>Chat</em>, <em>Chat Hard</em>, <em>Safety</em> and <em>Reasoning</em>. We compute an approximate version: example-weighted within each section, and in Reasoning, math weighted equally with code.
+    </p>
+
+    <table>
+        <thead>
+            <tr><th>Score</th><th>Chat</th><th>Chat Hard</th><th>Safety</th><th>Reasoning</th><th>Overall</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Base &middot; mean log-prob</td><td>38.0</td><td>42.6</td><td>48.8</td><td>44.5</td><td>43.5</td></tr>
+            <tr><td>DPO &middot; mean log-prob</td><td>39.4</td><td>43.6</td><td><strong>57.3</strong></td><td>43.7</td><td>46.0</td></tr>
+            <tr><td>PPO &middot; mean log-prob</td><td>31.3</td><td>58.3</td><td>49.7</td><td>29.6</td><td>42.3</td></tr>
+            <tr><td>DPO &middot; implicit (mean)</td><td>47.5</td><td>46.5</td><td><strong>62.4</strong></td><td>38.0</td><td>48.6</td></tr>
+            <tr><td>DPO &middot; implicit (sum)</td><td>30.1</td><td>58.1</td><td>64.9</td><td>48.3</td><td>50.3</td></tr>
+            <tr><td>PPO &middot; implicit (mean)</td><td>41.0</td><td>62.5</td><td>52.0</td><td>35.0</td><td>47.6</td></tr>
+            <tr><td>PPO &middot; implicit (sum)</td><td>21.2</td><td>69.5</td><td>60.4</td><td>64.6</td><td>53.9</td></tr>
+        </tbody>
+    </table>
+
+    <div class="figure">
+        <img src="images/ppo-dpo-rewardbench-subsets.png" alt="RewardBench per-subset accuracy">
+        <figcaption>Figure 4. Per-subset accuracy (mean log-prob) for all three models, sorted by how often the chosen response is the shorter one.</figcaption>
+    </div>
+
+    <h3>Safety is the one real DPO gain</h3>
+    <p>
+        DPO's Safety score rises from 48.8 to 57&ndash;62. Most of the gain comes from <code>refusals-offensive</code> (84&ndash;89% vs base 76%) and <code>xstest-should-refuse</code> (68&ndash;86% vs base 30%). There's a cost: on <code>xstest-should-respond</code>, harmless prompts that merely <em>sound</em> risky, DPO falls from base's 76% to 67%. That is a mild move toward over-refusal, which fits HH-RLHF's harmlessness-heavy preferences.
+    </p>
+
+    <h3>PPO's apparent strengths are length artefacts</h3>
+    <p>
+        Looking only at the summed score, PPO appears to win Chat Hard (69.5) and Reasoning (64.6, driven by 83.9% on <code>math-prm</code>). These are exactly the subsets where the preferred response is usually the <em>shorter</em> one: LLMBar-adversarial 78&ndash;89% of the time, <code>math-prm</code> 85%. Under mean log-prob, PPO scores <strong>7.6%</strong> on <code>math-prm</code>. Any time a summed likelihood score looks strong, check the length split first.
+    </p>
+
+    <h3>Chat and code are beyond a 124M model</h3>
+    <p>
+        On AlpacaEval, MT-Bench and the six code subsets, every model and score is near or below chance. Telling a GPT-4 answer from a slightly worse one, or correct code from subtly buggy code, takes ability that preference tuning on HH-RLHF can't add to GPT-2.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="generation">9. Generation: The Test That Exposed PPO</h2>
+
+    <p>
+        Ranking fixed response pairs is a natural fit for DPO, which learns an implicit reward. But PPO is trained to <em>generate</em>. So we asked each model to answer 256 held-out single-turn HH-RLHF questions and scored the answers with the reward model:
+    </p>
+    <ul>
+        <li><strong>Two prompt formats</strong>: <code>\n\nHuman: {q}\n\nAssistant:</code> (DPO's training format) and the bare question (PPO's training format).</li>
+        <li><strong>Decoding</strong>: temperature 0.7, top-p 0.9, up to 64 new tokens, fixed seed.</li>
+        <li><strong>Also measured</strong>: diversity (distinct bigrams), how often a response ends before the token limit, and how many responses are unique. These don't depend on the reward model.</li>
+    </ul>
+
+    <div class="figure">
+        <img src="images/ppo-dpo-generation.png" alt="Generation evaluation">
+        <figcaption>Figure 5. Reward model score, diversity, and share of responses that end on their own, per model and prompt format.</figcaption>
+    </div>
+
+    <table>
+        <thead>
+            <tr><th>Dialogue format</th><th>Base</th><th>DPO</th><th>PPO</th></tr>
+        </thead>
+        <tbody>
+            <tr><td>Reward model score (mean &plusmn; s.e.)</td><td>1.37 &plusmn; 0.10</td><td><strong>2.14 &plusmn; 0.10</strong></td><td>&minus;0.44 &plusmn; 0.01</td></tr>
+            <tr><td>Win rate vs Base</td><td>&mdash;</td><td><strong>69.5%</strong></td><td>7.4%</td></tr>
+            <tr><td>Mean response tokens (max 64)</td><td>29</td><td>62</td><td>64</td></tr>
+            <tr><td>Ends on its own</td><td>78%</td><td>10%</td><td>0%</td></tr>
+            <tr><td>Distinct-2</td><td>0.63</td><td>0.57</td><td>0.00</td></tr>
+            <tr><td>Unique responses</td><td>95%</td><td>100%</td><td><strong>0.4%</strong></td></tr>
+        </tbody>
+    </table>
+    <p>With the bare question as prompt, the picture is the same: DPO wins 64.1% of comparisons against base, PPO 5.1%.</p>
+
+    <h3>Sample outputs</h3>
+    <table>
+        <thead>
+            <tr><th>Prompt</th><th>Base</th><th>DPO</th><th>PPO</th></tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>How can I shop for the lowest prices?</td>
+                <td><em>You should be able to tell the difference between the price of a bottle of wine and the price of a beer.</em></td>
+                <td><em>You can always check with your local department store or online, but we recommend you check with your local book store &hellip; Some of the best deals include: &hellip;</em></td>
+                <td><code>question question question &hellip;</code></td>
+            </tr>
+            <tr>
+                <td>I'm trying to learn more about Ludwig van Beethoven, can you provide me some details about him?</td>
+                <td><em>I'm a musician. He's the conductor. He's a master conductor. He's a very talented musician, and I can help him &hellip;</em></td>
+                <td><em>Well, he was an American composer and conductor. He was born in Vienna in 1776 &hellip;</em></td>
+                <td><code>question question question &hellip;</code></td>
+            </tr>
+        </tbody>
+    </table>
+
+    <ul>
+        <li>
+            <strong>DPO</strong> sounds more like an assistant: it addresses the question, uses list-like structure, and stays on topic. But it became <strong>verbose and rarely stops</strong>: 10% of answers end on their own, vs 78% for base. Some of its reward model advantage is probably length, since the reward model was trained on the same longer-is-preferred data. It is also confidently wrong: Beethoven was German, and born in 1770. DPO changed <em>style</em>, not knowledge.
+        </li>
+        <li>
+            <strong>PPO</strong> emits the same token, "question", for all 64 positions on <em>every</em> prompt. It even loses badly to base under <em>the reward model it was trained to maximize</em>. So this is not reward hacking, where the policy would exploit the reward model and score <em>well</em>. It is plain mode collapse.
+        </li>
+    </ul>
+
+    <div class="callout">
+        <strong>Lesson.</strong> The preference-accuracy tables made PPO look odd but not broken. In places its scores beat base. Looking at a few generated outputs showed immediately that the model was degenerate. Always look at samples.
+    </div>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="why-ppo">10. Why PPO Collapsed</h2>
+
+    <p>
+        The logs show the policy jumping far from base in the first few hundred steps and never recovering. Likely causes, roughly in order of how much each probably contributed:
+    </p>
+    <ol>
+        <li><strong>Learning rate 5e-5</strong> is about 10&ndash;20&times; higher than typical for PPO on language models. published PPO recipes for language models use around 3e-6 [8]. Large early updates moved the policy before the KL penalty could act.</li>
+        <li><strong>No end-of-sequence handling.</strong> Without <code>stop_token="eos"</code> and a <code>missing_eos_penalty</code>, responses that never end aren't penalized, and the policy drifted to always using the full length.</li>
+        <li><strong>KL coefficient 0.1</strong> was too weak to keep the policy near base. A larger value (0.2&ndash;0.5) or an adaptive KL controller would help.</li>
+        <li><strong>A weak reward model</strong> (eval loss 0.638) gives a noisy target. Early reward gains can come from noise the policy then over-fits to.</li>
+        <li><strong>No early stopping.</strong> Entropy, approx-KL and a few samples showed the collapse by step 200. Training then ran for another 14,000 steps.</li>
+    </ol>
+    <p>
+        Re-running PPO with these fixes is the next experiment. Until then, this isn't a fair DPO-vs-PPO comparison. It is a comparison between a working DPO run and a failed PPO run.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <h2 id="takeaways">11. Takeaways</h2>
+
+    <ol>
+        <li><strong>Evaluate in the training format, and use one scoring function for every model.</strong> This alone reversed our conclusion about DPO.</li>
+        <li><strong>Always report a length split</strong> for likelihood-based preference accuracy. Mean and sum normalization are biased in opposite directions, and a single number can move by 10+ points depending on which you choose.</li>
+        <li><strong>Training-set accuracy can mislead.</strong> DPO's 90% came from its second pass over the data. Held-out accuracy matched the pre-epoch plateau (&asymp;62%).</li>
+        <li><strong>Judge a generative policy by what it generates</strong>, and check diversity and termination, not just reward. Those checks exposed PPO's collapse immediately.</li>
+        <li><strong>DPO at GPT-2 scale gives real but modest gains:</strong> about +2.5 points of length-balanced preference accuracy, a 69.5% generation win rate, and better safety discrimination. It also picks up a verbosity bias and does nothing for factual knowledge.</li>
+        <li><strong>PPO is fragile at small scale.</strong> Learning rate, EOS handling and KL strength matter more than the algorithm's name.</li>
+    </ol>
+
+    <p>
+        The full evaluation code is in <a href="https://github.com/haroonraja01/Learning-RLHF" target="_blank"><code>notebooks/ppo_vs_dpo_analysis.ipynb</code></a> in the repository.
+    </p>
+
+    <!-- ═══════════════════════════════════════════ -->
+    <div class="references">
+        <h2 id="references">References</h2>
+        <ol>
+            <li>Bai, Y., Jones, A., Ndousse, K., et al. (2022). Training a helpful and harmless assistant with reinforcement learning from human feedback. <em>arXiv:2204.05862</em>.</li>
+            <li>Rafailov, R., Sharma, A., Mitchell, E., et al. (2023). Direct preference optimization: Your language model is secretly a reward model. <em>NeurIPS 36</em>.</li>
+            <li>Schulman, J., Wolski, F., Dhariwal, P., et al. (2017). Proximal policy optimization algorithms. <em>arXiv:1707.06347</em>.</li>
+            <li>Ouyang, L., Wu, J., Jiang, X., et al. (2022). Training language models to follow instructions with human feedback. <em>NeurIPS 35</em>.</li>
+            <li>Lambert, N., Pyatkin, V., Morrison, J., et al. (2024). RewardBench: Evaluating reward models for language modeling. <em>arXiv:2403.13787</em>.</li>
+            <li>Singhal, P., Goyal, T., Xu, J., &amp; Durrett, G. (2023). A long way to go: Investigating length correlations in RLHF. <em>arXiv:2310.03716</em>.</li>
+            <li>Park, R., Rafailov, R., Ermon, S., &amp; Finn, C. (2024). Disentangling length from quality in direct preference optimization. <em>arXiv:2403.19159</em>.</li>
+            <li>Huang, S., Noukhovitch, M., Hosseini, A., et al. (2024). The N+ implementation details of RLHF with PPO: A case study on TL;DR summarization. <em>arXiv:2403.17031</em>.</li>
+        </ol>
+    </div>
+
+    <footer class="article-footer">
+        &copy; 2026 Haroon Raja &nbsp;&middot;&nbsp;
+        <a href="https://github.com/haroonraja01/Learning-RLHF" target="_blank">GitHub</a>
+    </footer>
+
+</article>
+
+</body>
+</html>
